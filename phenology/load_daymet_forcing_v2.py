@@ -118,7 +118,10 @@ def list_daily_cmip6_files(cmip6_dir: str, year: int) -> List[str]:
         filename = os.path.basename(file)
         filename = filename.split('.')[0] # remove .tif extension
         parts = filename.split('_')
-        daily_files.extend([file] * (int(parts[4]) - int(parts[3]) + 1))
+        doy_start, doy_end = int(parts[3]), int(parts[4])
+        if doy_start > 273: # only keep first 273 days, to match Daymet window
+            continue
+        daily_files.extend([file] * (min(doy_end, 273) - doy_start + 1))
 
     return daily_files
 
