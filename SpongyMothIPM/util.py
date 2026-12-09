@@ -163,7 +163,7 @@ class BetaDistributionCDF(torch.autograd.Function):
         mean = alpha/(alpha + beta)
         mu_safe = torch.where(mu > 0, mu, torch.ones_like(mu))
         scaled_x = input*mean/mu_safe
-        ctx.save_for_backward(scaled_x, mu, alpha, beta)
+        ctx.save_for_backward(input, scaled_x, mu, alpha, beta)
         active = (scaled_x > 0) & (scaled_x < 1) & (mu > 0)
         result = _incomplete_beta_masked(scaled_x, alpha, beta, active)
         result = torch.where(scaled_x >= 1, torch.ones_like(result), result)
@@ -172,11 +172,14 @@ class BetaDistributionCDF(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_output):
-        scaled_x, mu, alpha, beta = ctx.saved_tensors
+        input, scaled_x, mu, alpha, beta = ctx.saved_tensors
         mean = alpha/(alpha + beta)
         mu_safe = torch.where(mu > 0, mu, torch.ones_like(mu))
         active = (scaled_x > 0) & (scaled_x < 1) & (mu > 0)
+
         pdf = torch.zeros_like(scaled_x)
+        grad_alpha = None
+        grad_beta = None
         if torch.any(active):
             clamped = torch.clamp(scaled_x[active], min=1e-10, max=1 - 1e-10)
             log_pdf = (
@@ -184,9 +187,38 @@ class BetaDistributionCDF(torch.autograd.Function):
                 + (beta - 1)*torch.log(1 - clamped)
                 - (torch.lgamma(alpha) + torch.lgamma(beta) - torch.lgamma(alpha + beta)))
             pdf = pdf.masked_scatter(active, torch.exp(log_pdf))
+
+            if ctx.needs_input_grad[2] or ctx.needs_input_grad[3]:
+                # I_x(a, b) depends on a, b in two ways: directly (through
+                # the incomplete beta function's own shape parameters), and
+                # indirectly through x = input*mean(a, b)/mu, since
+                # mean = a/(a+b). The indirect term is just the chain rule
+                # through x, reusing the pdf already computed above (the
+                # same dI_x/dx used for grad_input/grad_mu). The direct term
+                # has no simple closed form, so it's obtained via autograd
+                # through the same masked, jit-scripted continued fraction
+                # forward already evaluated (restricted to the same active
+                # (0, 1) subset, for the same reason as there: most bins
+                # fall outside it and need no iterative evaluation at all).
+                with torch.enable_grad():
+                    alpha_g = alpha.detach().requires_grad_(True)
+                    beta_g = beta.detach().requires_grad_(True)
+                    active_cdf = _incomplete_beta(clamped, alpha_g, beta_g)
+                grad_alpha_direct, grad_beta_direct = torch.autograd.grad(
+                    active_cdf, (alpha_g, beta_g),
+                    grad_outputs=grad_output[active],
+                    allow_unused=True)
+
+                denom = (alpha + beta)**2
+                dscaled_dalpha = input*beta/(mu_safe*denom)
+                dscaled_dbeta = -input*alpha/(mu_safe*denom)
+                weighted = grad_output*pdf
+                grad_alpha = weighted.mul(dscaled_dalpha).sum() + grad_alpha_direct
+                grad_beta = weighted.mul(dscaled_dbeta).sum() + grad_beta_direct
+
         grad_input = grad_output*pdf*mean/mu_safe
         grad_mu = grad_output*pdf*(-scaled_x/mu_safe)
-        return grad_input, grad_mu, None, None
+        return grad_input, grad_mu, grad_alpha, grad_beta
 
 def BetaCDF(x, mu, alpha=torch.tensor(2.0), beta=torch.tensor(5.0)):
     result = BetaDistributionCDF.apply(x, mu, alpha, beta)

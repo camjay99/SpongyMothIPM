@@ -316,8 +316,8 @@ class _LifeStage():
         mu = torch.tensor(0, dtype=self.config.dtype)
         for temp in temps:
             mu = mu + self.calc_mu(temp)
-        kernel = util.LnormCDF(self._x_dif - 1/(2*(self.n_bins-1)), 
-                               mu, self.sigma)
+        kernel = util.BetaCDF(self._x_dif - 1/(2*(self.n_bins-1)), 
+                              mu, self.alpha_x, self.beta_x)
         kernel = torch.diff(kernel, 
                             dim=0, 
                             append=torch.ones((1,
@@ -334,8 +334,10 @@ class Prediapause(_LifeStage):
       t_max:
       crit_temp_width:
       psi:
-      sigma:  A float representing the pre-log transformed variability in 
-        development rate.
+      alpha_x:  A float representing the alpha shape parameter of the Beta
+        distribution used to generate developmental variability in kernels.
+      beta_x:  A float representing the beta shape parameter of the Beta
+        distribution used to generate developmental variability in kernels.
       mortality:  A float representing the development-independent daily rate of 
         mortality for this stage.
     """
@@ -349,15 +351,17 @@ class Prediapause(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a Prediapause life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -372,9 +376,12 @@ class Prediapause(_LifeStage):
         self.psi = torch.tensor(0.0191)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype,
                                       requires_grad=True)
@@ -895,15 +902,17 @@ class Postdiapause(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a Postdiapause life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -925,9 +934,12 @@ class Postdiapause(_LifeStage):
         self.slope = torch.tensor(1.53550927)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -976,15 +988,17 @@ class FirstInstar(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a FirstInstar life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1000,9 +1014,12 @@ class FirstInstar(_LifeStage):
         self.crit_temp_width = torch.tensor(12.65)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1040,15 +1057,17 @@ class SecondInstar(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a SecondInstar life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1063,9 +1082,12 @@ class SecondInstar(_LifeStage):
         self.crit_temp_width = torch.tensor(4.688)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1103,15 +1125,17 @@ class ThirdInstar(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a ThirdInstar life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1127,9 +1151,12 @@ class ThirdInstar(_LifeStage):
         self.crit_temp_width = torch.tensor(8.494)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1168,15 +1195,17 @@ class FourthInstar(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a FourthInstar life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1191,9 +1220,12 @@ class FourthInstar(_LifeStage):
         self.crit_temp_width = torch.tensor(5.358)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1231,15 +1263,17 @@ class FemaleFifthSixthInstar(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a FemaleFifthSixthInstar life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1254,9 +1288,12 @@ class FemaleFifthSixthInstar(_LifeStage):
         self.crit_temp_width = torch.tensor(6.76039768)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1294,15 +1331,17 @@ class MaleFifthInstar(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a MaleFifthInstar life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1317,9 +1356,12 @@ class MaleFifthInstar(_LifeStage):
         self.crit_temp_width = torch.tensor(6.71654206)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1357,15 +1399,17 @@ class FemalePupae(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a FemalePupae life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1380,9 +1424,12 @@ class FemalePupae(_LifeStage):
         self.crit_temp_width = torch.tensor(6.24241402e-01)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1420,15 +1467,17 @@ class MalePupae(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a MalePupae life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1443,9 +1492,12 @@ class MalePupae(_LifeStage):
         self.crit_temp_width = torch.tensor(9.75671208e-01)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
@@ -1483,15 +1535,17 @@ class Adult(_LifeStage):
                  save_rate=5, 
                  write_rate=10, 
                  precision=4, 
-                 sigma=1.1, 
+                 alpha_x=2.0, 
+                 beta_x=5.0, 
                  mortality=0.1):
         """Initializes a Adult life stage.
         
         Args:
           config, n_bins, min_x, max_x, save, file_path, save_rate, 
             write_rate, precision:  See _LifeStage.__init__ for details.
-          sigma:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_x, beta_x:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
         """
 
@@ -1504,9 +1558,12 @@ class Adult(_LifeStage):
         self.m = torch.tensor(0.04)
 
         ## Optimized Parameters
-        self.sigma = torch.tensor(sigma, 
-                                  dtype=self.config.dtype, 
-                                  requires_grad=True)
+        self.alpha_x = torch.tensor(alpha_x, 
+                                    dtype=self.config.dtype, 
+                                    requires_grad=True)
+        self.beta_x = torch.tensor(beta_x, 
+                                   dtype=self.config.dtype, 
+                                   requires_grad=True)
         self.mortality = torch.tensor(mortality, 
                                      dtype=self.config.dtype, 
                                      requires_grad=True)
