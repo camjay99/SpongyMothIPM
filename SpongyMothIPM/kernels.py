@@ -590,9 +590,9 @@ class Diapause(_LifeStage):
         ##  ...                     ...
         index = torch.arange(self.n_bins_I*self.n_bins_D, dtype=torch.int64)
         index = pad(index,  # Pad for first stride
-                    ((self.m_bins_I*self.n_bins_D-1
-                      - (self.m_bins_D-self.m_bins_D)),
-                     0)) 
+                    (self.n_bins_D*(self.m_bins_I-1)
+                      + (self.m_bins_D-1),
+                     0))
         index = index.as_strided(
             (self.n_bins_I*self.n_bins_D, self.m_bins_I, self.m_bins_D),
             (1, self.n_bins_D, 1)) # Iterate over I and D
@@ -811,7 +811,7 @@ class Diapause(_LifeStage):
             periods (Currently not enforced).
         """
         kernel = self.build_kernel(temps)
-        #kernel = torch.gather(kernel, 0, self.index)
+        kernel = torch.gather(kernel, 0, self.index)
         pop_ = self._transform_pop()
 
         # After reshaping, vecdot is equivalent to the original matrix mult

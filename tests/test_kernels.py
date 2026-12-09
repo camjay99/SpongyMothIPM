@@ -41,7 +41,6 @@ def test_eigenvalue_diapause(diapause, temp):
 
 @pytest.mark.parametrize("life_stage",
                           [('prediapause'),
-                           #('diapause'), TODO: determine analagous tests for diapause kernel
                            ('postdiapause'),
                            ('first_instar'),
                            ('second_instar'),
@@ -61,6 +60,61 @@ def test_lower_triangular(life_stage, temp, request):
     # Run test
     kernel = life_stage.build_kernel([temp]).detach()
     torch.testing.assert_close(kernel, torch.tril(kernel)) 
+
+def _dense_kernel_from_banded(kernel, n_bins_I, m_bins_I, n_bins_D, m_bins_D):
+    """Expands Diapause's banded, source-indexed kernel into the full dense
+    (N, N) transition matrix it implies.
+
+    `kernel[source, k]` is the probability of moving from `source` by the
+    offset associated with `k`, where `k` iterates (i, d) in
+    `(m_bins_I, m_bins_D)` order and corresponds to an I/D offset of
+    `(m_bins_I-1-i, m_bins_D-1-d)` bins (see Diapause.init_kernel_helpers and
+    Diapause._transform_pop). This mirrors that indexing to place each
+    source's probabilities at dense[dest, source].
+    """
+    N = n_bins_I*n_bins_D
+    dense = torch.zeros((N, N), dtype=kernel.dtype)
+    k = 0
+    for i in range(m_bins_I):
+        for d in range(m_bins_D):
+            offset = (m_bins_I-1-i)*n_bins_D + (m_bins_D-1-d)
+            sources = torch.arange(N - offset)
+            dense[sources + offset, sources] = kernel[sources, k]
+            k += 1
+    return dense
+
+@pytest.mark.parametrize("n_bins_I,m_bins_I,n_bins_D,m_bins_D",
+                          [(8, 3, 7, 3),
+                           (10, 2, 10, 2),
+                           (6, 4, 9, 2),
+                           (12, 3, 5, 1),
+                           (5, 1, 5, 1),
+                           (9, 5, 9, 5)])
+def test_diapause_banded_matches_dense(config, n_bins_I, m_bins_I,
+                                       n_bins_D, m_bins_D, temp):
+    """Diapause.project_pop uses a banded (m_bins_I x m_bins_D)
+    approximation of the true (N, N) projection kernel to save memory and
+    computation. This should reproduce a brute-force dense projection exactly
+    (up to floating point error), since the kernel is genuinely ~0 outside
+    the retained band; it is not merely close."""
+    with torch.no_grad():
+        stage = kernels.Diapause(config,
+                                 n_bins_I=n_bins_I, m_bins_I=m_bins_I,
+                                 n_bins_D=n_bins_D, m_bins_D=m_bins_D)
+        torch.manual_seed(0)
+        pop = torch.rand(n_bins_I*n_bins_D, dtype=config.dtype)
+
+        # Source-indexed kernel straight from build_kernel, before any
+        # row-gathering project_pop applies to align it with destinations.
+        kernel = stage.build_kernel([temp]).detach()
+        dense = _dense_kernel_from_banded(kernel, n_bins_I, m_bins_I,
+                                          n_bins_D, m_bins_D)
+        expected = dense @ pop
+
+        stage._pop = pop.clone()
+        stage.project_pop([temp])
+
+        torch.testing.assert_close(stage._pop, expected, atol=1e-5, rtol=1e-5)
 
 # def test_transfer():
 #     pop0 = main.LnormPDF(main.xs, torch.tensor(0.90), torch.tensor(1.1))
