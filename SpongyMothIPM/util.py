@@ -66,6 +66,106 @@ def LnormCDF(x, mu, sigma):
     result = LogNormalCDF.apply(x, mu, sigma)
     return result
 
+def _betacf(x, a, b, max_iter=200, eps=1e-12):
+    """Evaluates the continued fraction for the incomplete beta function.
+
+    Based on the continued fraction algorithm in Numerical Recipes.
+    """
+    qab = a + b
+    qap = a + 1
+    qam = a - 1
+    c = torch.ones_like(x)
+    d = 1 - qab*x/qap
+    d = torch.where(torch.abs(d) < eps, torch.full_like(d, eps), d)
+    d = 1/d
+    h = d
+    for m in range(1, max_iter + 1):
+        m2 = 2*m
+        aa = m*(b - m)*x / ((qam + m2)*(a + m2))
+        d = 1 + aa*d
+        d = torch.where(torch.abs(d) < eps, torch.full_like(d, eps), d)
+        c = 1 + aa/c
+        c = torch.where(torch.abs(c) < eps, torch.full_like(c, eps), c)
+        d = 1/d
+        h = h*d*c
+        aa = -(a + m)*(qab + m)*x / ((a + m2)*(qap + m2))
+        d = 1 + aa*d
+        d = torch.where(torch.abs(d) < eps, torch.full_like(d, eps), d)
+        c = 1 + aa/c
+        c = torch.where(torch.abs(c) < eps, torch.full_like(c, eps), c)
+        d = 1/d
+        delta = d*c
+        h = h*delta
+        if torch.max(torch.abs(delta - 1)) < eps:
+            break
+    return h
+
+def _incomplete_beta(x, a, b):
+    """Computes the regularized incomplete beta function I_x(a, b)."""
+    log_bt = (
+        a*torch.log(x)
+        + b*torch.log(1 - x)
+        - (torch.lgamma(a) + torch.lgamma(b) - torch.lgamma(a + b)))
+    bt = torch.exp(log_bt)
+    use_direct = x < (a + 1)/(a + b + 2)
+    direct = bt*_betacf(x, a, b)/a
+    symmetric = 1 - bt*_betacf(1 - x, b, a)/b
+    return torch.where(use_direct, direct, symmetric)
+
+# As with LogNormalCDF, automatic differentiation through the incomplete
+# beta function is not reliable, and torch has no native implementation of
+# it to begin with. Here we evaluate the regularized incomplete beta
+# function directly in forward, and supply an analytic gradient (based on
+# the Beta PDF) in backward instead.
+class BetaDistributionCDF(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, input, mu, alpha, beta):
+        """Compute the (rescaled) beta cdf based on x and mu/alpha/beta.
+
+        The input is rescaled by alpha/(alpha+beta)/mu, i.e. so that `mu`
+        maps onto the mean of the underlying standard Beta(alpha, beta)
+        distribution, before the regularized incomplete beta function is
+        evaluated.
+        """
+        # Unlike LnormCDF (which only ever subtracts log(mu)), we divide by
+        # mu directly, so a mu of exactly 0 (calc_mu_D can produce one via
+        # its own max(0, ...) clamp) must be guarded against. mu<=0 means no
+        # growth is expected, so the correct limiting CDF is a step function
+        # at 0; that is applied explicitly below rather than relying on the
+        # (otherwise unsafe) division.
+        mean = alpha/(alpha + beta)
+        mu_safe = torch.where(mu > 0, mu, torch.ones_like(mu))
+        scaled_x = input*mean/mu_safe
+        ctx.save_for_backward(scaled_x, mu, alpha, beta)
+        clamped_x = torch.clamp(scaled_x, min=1e-10, max=1 - 1e-10)
+        result = _incomplete_beta(clamped_x, alpha, beta)
+        result = torch.where(scaled_x <= 0, torch.zeros_like(result), result)
+        result = torch.where(scaled_x >= 1, torch.ones_like(result), result)
+        result = torch.where((mu <= 0) & (scaled_x > 0), torch.ones_like(result), result)
+        return result
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        scaled_x, mu, alpha, beta = ctx.saved_tensors
+        mean = alpha/(alpha + beta)
+        mu_safe = torch.where(mu > 0, mu, torch.ones_like(mu))
+        clamped_x = torch.clamp(scaled_x, min=1e-10, max=1 - 1e-10)
+        log_pdf = (
+            (alpha - 1)*torch.log(clamped_x)
+            + (beta - 1)*torch.log(1 - clamped_x)
+            - (torch.lgamma(alpha) + torch.lgamma(beta) - torch.lgamma(alpha + beta)))
+        pdf = torch.where(
+            (scaled_x > 0) & (scaled_x < 1) & (mu > 0),
+            torch.exp(log_pdf),
+            torch.zeros_like(scaled_x))
+        grad_input = grad_output*pdf*mean/mu_safe
+        grad_mu = grad_output*pdf*(-scaled_x/mu_safe)
+        return grad_input, grad_mu, None, None
+
+def BetaCDF(x, mu, alpha=torch.tensor(2.0), beta=torch.tensor(5.0)):
+    result = BetaDistributionCDF.apply(x, mu, alpha, beta)
+    return result
+
 def LnormPDF(x, mu, sigma):
     result = torch.where(
         x > 0,

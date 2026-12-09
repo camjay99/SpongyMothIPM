@@ -420,31 +420,39 @@ class Diapause(_LifeStage):
       alpha:
       beta:
       gamma:
-      sigma_I:  A float representing the pre-log transformed variability in 
-        inhibition depletion.
-      sigma_D:  A float representing the pre-log transformed variability in 
-        development rate.
-      mortality:  A float representing the development-independent daily rate of 
+      alpha_I:  A float representing the alpha shape parameter of the Beta
+        distribution used to generate inhibitor depletion variability in
+        kernels.
+      beta_I:  A float representing the beta shape parameter of the Beta
+        distribution used to generate inhibitor depletion variability in
+        kernels.
+      alpha_D:  A float representing the alpha shape parameter of the Beta
+        distribution used to generate developmental variability in kernels.
+      beta_D:  A float representing the beta shape parameter of the Beta
+        distribution used to generate developmental variability in kernels.
+      mortality:  A float representing the development-independent daily rate of
         mortality for this stage.
-      
+
     """
-    def __init__(self, 
-                 config, 
+    def __init__(self,
+                 config,
                  save=False,
                  file_path='',
-                 save_rate=5, 
-                 write_rate=10, 
-                 precision=4, 
-                 n_bins_I=100, 
+                 save_rate=5,
+                 write_rate=10,
+                 precision=4,
+                 n_bins_I=100,
                  m_bins_I=5,
                  min_I=0,
                  max_I=1.1880,
-                 sigma_I=1.5, 
-                 n_bins_D=100, 
+                 alpha_I=2.0,
+                 beta_I=5.0,
+                 n_bins_D=100,
                  m_bins_D=5,
                  min_D=0,
                  max_D=1,
-                 sigma_D=1.5, 
+                 alpha_D=2.0,
+                 beta_D=5.0,
                  mortality=0.1):
         """Initializes a Diapause life stage.
         
@@ -461,16 +469,18 @@ class Diapause(_LifeStage):
             tracked. The last bin will be centered on this value. Inhibitor 
             concentration is tracked as the concentration depleted to facilitate 
             computations.
-          sigma_I:  A float representing the initial shape to be used when
-            generating inhibitor depletion variability in kernels.
+          alpha_I, beta_I:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating inhibitor depletion
+            variability in kernels.
           n_bins_D:  An integer representing the number of bins to use for the
             developmental age.
-          min_D:  A float representing the smallest developmental age tracked. 
+          min_D:  A float representing the smallest developmental age tracked.
             The first bin will be centered on this value.
-          max_D:  A float representing the largest developmental age tracked. 
+          max_D:  A float representing the largest developmental age tracked.
             The last bin will be centered on this value.
-          sigma_D:  A float representing the initial shape to be used when
-            generating developmental variability in kernels.
+          alpha_D, beta_D:  Floats representing the initial Beta distribution
+            shape parameters to be used when generating developmental
+            variability in kernels.
           mortality:  The default mortality rate to be applied each time step.
           n_bins_I:  An integer representing the number of bins to use for the
             inhibitor concentration.
@@ -521,18 +531,24 @@ class Diapause(_LifeStage):
         self.gamma = torch.tensor(0.56000)
 
         ## Optimized Parameters
-        self.sigma_I = torch.tensor(sigma_I, 
-                                    dtype=self.config.dtype, 
+        self.alpha_I = torch.tensor(alpha_I,
+                                    dtype=self.config.dtype,
                                     requires_grad=True)
-        self.sigma_D = torch.tensor(sigma_D, 
-                                    dtype=self.config.dtype, 
+        self.beta_I = torch.tensor(beta_I,
+                                   dtype=self.config.dtype,
+                                   requires_grad=True)
+        self.alpha_D = torch.tensor(alpha_D,
+                                    dtype=self.config.dtype,
                                     requires_grad=True)
-        self.mortality = torch.tensor(mortality, 
-                                      dtype=self.config.dtype, 
+        self.beta_D = torch.tensor(beta_D,
+                                   dtype=self.config.dtype,
+                                   requires_grad=True)
+        self.mortality = torch.tensor(mortality,
+                                      dtype=self.config.dtype,
                                       requires_grad=True)
-        
-    def init_kernel_helpers(self, 
-                            n_bins_I, 
+
+    def init_kernel_helpers(self,
+                            n_bins_I,
                             m_bins_I,
                             min_I, 
                             max_I, 
@@ -722,8 +738,8 @@ class Diapause(_LifeStage):
             mu_I = mu_I + self.calc_mu_I(temp)
             mu_D = mu_D + self.calc_mu_D(temp)
         
-        kernel_I = util.LnormCDF(self.I_dif - 1/(2*(self.n_bins_I-1)), 
-                                  mu_I, self.sigma_I)
+        kernel_I = util.BetaCDF(self.I_dif - 1/(2*(self.n_bins_I-1)),
+                                 mu_I, self.alpha_I, self.beta_I)
         kernel_I = torch.where(self.I_maxgrowth,
                                self.I_maxgrowth,
                                kernel_I)
@@ -734,8 +750,8 @@ class Diapause(_LifeStage):
                                     self.m_bins_I,
                                     1)
 
-        kernel_D = util.LnormCDF(self.D_dif - 1/(2*(self.n_bins_D-1)), 
-                                    mu_D, self.sigma_D)
+        kernel_D = util.BetaCDF(self.D_dif - 1/(2*(self.n_bins_D-1)),
+                                   mu_D, self.alpha_D, self.beta_D)
         kernel_D = torch.where(self.D_maxgrowth,
                                self.D_maxgrowth,
                                kernel_D)

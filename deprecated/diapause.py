@@ -1,19 +1,21 @@
 class Diapause(_LifeStage):
     def __init__(self, 
                  config, 
-                 n_bins_I=100, 
+                 n_bins_I=100,
                  min_I=0,
                  max_I=1.1880,
-                 n_bins_D=100, 
+                 n_bins_D=100,
                  min_D=0,
                  max_D=1,
                  save=False,
                  file_path='',
-                 save_rate=5, 
-                 write_rate=10, 
-                 precision=4, 
-                 sigma_I=1.5, 
-                 sigma_D=1.5, 
+                 save_rate=5,
+                 write_rate=10,
+                 precision=4,
+                 alpha_I=2.0,
+                 beta_I=5.0,
+                 alpha_D=2.0,
+                 beta_D=5.0,
                  mortality=0.1):
         super().__init__(config, save, file_path, save_rate, write_rate, precision)
 
@@ -39,13 +41,19 @@ class Diapause(_LifeStage):
         self.gamma = torch.tensor(0.56000)
 
         ## Optimized Parameters
-        self.sigma_I = torch.tensor(sigma_I, 
-                                    dtype=self.config.dtype, 
+        self.alpha_I = torch.tensor(alpha_I,
+                                    dtype=self.config.dtype,
                                     requires_grad=True)
-        self.sigma_D = torch.tensor(sigma_D, 
-                                    dtype=self.config.dtype, 
+        self.beta_I = torch.tensor(beta_I,
+                                   dtype=self.config.dtype,
+                                   requires_grad=True)
+        self.alpha_D = torch.tensor(alpha_D,
+                                    dtype=self.config.dtype,
                                     requires_grad=True)
-        self.mortality = torch.tensor(mortality, 
+        self.beta_D = torch.tensor(beta_D,
+                                   dtype=self.config.dtype,
+                                   requires_grad=True)
+        self.mortality = torch.tensor(mortality,
                                       dtype=self.config.dtype, 
                                       requires_grad=True)
         
@@ -125,18 +133,18 @@ class Diapause(_LifeStage):
             mu_I = mu_I + self.calc_mu_I(temp)
             mu_D = mu_D + self.calc_mu_D(temp)
         
-        kernel_I_4D = util.LnormCDF(self.I_dif - 1/(2*(self.n_bins_I-1)), 
-                                    mu_I, self.sigma_I)
-        kernel_I_4D = torch.diff(kernel_I_4D, 
+        kernel_I_4D = util.BetaCDF(self.I_dif - 1/(2*(self.n_bins_I-1)),
+                                    mu_I, self.alpha_I, self.beta_I)
+        kernel_I_4D = torch.diff(kernel_I_4D,
                             dim=2, 
                             append=torch.ones((self.n_bins_I,
                                                self.n_bins_D,
                                                1,
                                                1)))
 
-        kernel_D_4D = util.LnormCDF(self.D_dif - 1/(2*(self.n_bins_D-1)), 
-                                    mu_D, self.sigma_D)
-        kernel_D_4D = torch.diff(kernel_D_4D, 
+        kernel_D_4D = util.BetaCDF(self.D_dif - 1/(2*(self.n_bins_D-1)),
+                                    mu_D, self.alpha_D, self.beta_D)
+        kernel_D_4D = torch.diff(kernel_D_4D,
                             dim=3, 
                             append=torch.ones((self.n_bins_I,
                                                self.n_bins_D,
