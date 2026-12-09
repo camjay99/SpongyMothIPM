@@ -66,10 +66,19 @@ def LnormCDF(x, mu, sigma):
     result = LogNormalCDF.apply(x, mu, sigma)
     return result
 
-def _betacf(x, a, b, max_iter=200, eps=1e-12):
+@torch.jit.script
+def _betacf(x: torch.Tensor, a: torch.Tensor, b: torch.Tensor, max_iter: int = 50, eps: float = 1e-8) -> torch.Tensor:
     """Evaluates the continued fraction for the incomplete beta function.
 
-    Based on the continued fraction algorithm in Numerical Recipes.
+    Based on the continued fraction algorithm in Numerical Recipes. Callers
+    should restrict `x` to only the entries that actually need evaluating
+    (e.g. via `_incomplete_beta_masked`): since convergence is checked via a
+    single tensor-wide max, a handful of slow-converging (or already-known,
+    boundary) entries would otherwise force every element through all
+    `max_iter` iterations. Scripted (rather than left eager) since this loop
+    is otherwise dominated by per-iteration Python/dispatch overhead rather
+    than the tensor math itself, especially for the smaller (masked) tensors
+    this is typically called on.
     """
     qab = a + b
     qap = a + 1
@@ -101,7 +110,10 @@ def _betacf(x, a, b, max_iter=200, eps=1e-12):
     return h
 
 def _incomplete_beta(x, a, b):
-    """Computes the regularized incomplete beta function I_x(a, b)."""
+    """Computes the regularized incomplete beta function I_x(a, b).
+
+    `x` must already be restricted to (0, 1) (see `_incomplete_beta_masked`).
+    """
     log_bt = (
         a*torch.log(x)
         + b*torch.log(1 - x)
@@ -111,6 +123,21 @@ def _incomplete_beta(x, a, b):
     direct = bt*_betacf(x, a, b)/a
     symmetric = 1 - bt*_betacf(1 - x, b, a)/b
     return torch.where(use_direct, direct, symmetric)
+
+def _incomplete_beta_masked(x, a, b, active):
+    """Evaluates I_x(a, b) only where `active`, elsewhere filling in 0.
+
+    `active` should already exclude any x outside (0, 1); those bins'
+    correct value (0 or 1) is known without evaluating the (iterative,
+    comparatively expensive) incomplete beta function at all, and most bins
+    in a kernel are typically far enough from the mean to fall outside that
+    range.
+    """
+    result = torch.zeros_like(x)
+    if torch.any(active):
+        clamped = torch.clamp(x[active], min=1e-10, max=1 - 1e-10)
+        result = result.masked_scatter(active, _incomplete_beta(clamped, a, b))
+    return result
 
 # As with LogNormalCDF, automatic differentiation through the incomplete
 # beta function is not reliable, and torch has no native implementation of
@@ -137,9 +164,8 @@ class BetaDistributionCDF(torch.autograd.Function):
         mu_safe = torch.where(mu > 0, mu, torch.ones_like(mu))
         scaled_x = input*mean/mu_safe
         ctx.save_for_backward(scaled_x, mu, alpha, beta)
-        clamped_x = torch.clamp(scaled_x, min=1e-10, max=1 - 1e-10)
-        result = _incomplete_beta(clamped_x, alpha, beta)
-        result = torch.where(scaled_x <= 0, torch.zeros_like(result), result)
+        active = (scaled_x > 0) & (scaled_x < 1) & (mu > 0)
+        result = _incomplete_beta_masked(scaled_x, alpha, beta, active)
         result = torch.where(scaled_x >= 1, torch.ones_like(result), result)
         result = torch.where((mu <= 0) & (scaled_x > 0), torch.ones_like(result), result)
         return result
@@ -149,15 +175,15 @@ class BetaDistributionCDF(torch.autograd.Function):
         scaled_x, mu, alpha, beta = ctx.saved_tensors
         mean = alpha/(alpha + beta)
         mu_safe = torch.where(mu > 0, mu, torch.ones_like(mu))
-        clamped_x = torch.clamp(scaled_x, min=1e-10, max=1 - 1e-10)
-        log_pdf = (
-            (alpha - 1)*torch.log(clamped_x)
-            + (beta - 1)*torch.log(1 - clamped_x)
-            - (torch.lgamma(alpha) + torch.lgamma(beta) - torch.lgamma(alpha + beta)))
-        pdf = torch.where(
-            (scaled_x > 0) & (scaled_x < 1) & (mu > 0),
-            torch.exp(log_pdf),
-            torch.zeros_like(scaled_x))
+        active = (scaled_x > 0) & (scaled_x < 1) & (mu > 0)
+        pdf = torch.zeros_like(scaled_x)
+        if torch.any(active):
+            clamped = torch.clamp(scaled_x[active], min=1e-10, max=1 - 1e-10)
+            log_pdf = (
+                (alpha - 1)*torch.log(clamped)
+                + (beta - 1)*torch.log(1 - clamped)
+                - (torch.lgamma(alpha) + torch.lgamma(beta) - torch.lgamma(alpha + beta)))
+            pdf = pdf.masked_scatter(active, torch.exp(log_pdf))
         grad_input = grad_output*pdf*mean/mu_safe
         grad_mu = grad_output*pdf*(-scaled_x/mu_safe)
         return grad_input, grad_mu, None, None
