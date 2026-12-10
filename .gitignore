@@ -9,4 +9,6 @@ outputs
 data/daymet
 data/cmip6
 data/modis
+data/pheno_future
+data/pheno_eval
 claude.md

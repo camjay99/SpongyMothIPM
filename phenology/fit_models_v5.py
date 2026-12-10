@@ -232,10 +232,10 @@ def training_run(m, optimizer):
     optimizer.zero_grad()
 
     pred = pheno_helpers.make_prediction(
-        tavg_list[m], 
-        dayl_list[m], 
+        tavg_list[m],
+        dayl_list[m],
         cu_list[m],
-        *params[m][:4], 
+        *params[m],
         dtype)
 
     # Sum-of-squared-error loss for this model only.

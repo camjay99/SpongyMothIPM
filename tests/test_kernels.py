@@ -115,28 +115,3 @@ def test_diapause_banded_matches_dense(config, n_bins_I, m_bins_I,
         stage.project_pop([temp])
 
         torch.testing.assert_close(stage._pop, expected, atol=1e-5, rtol=1e-5)
-
-# def test_transfer():
-#     pop0 = main.LnormPDF(main.xs, torch.tensor(0.90), torch.tensor(1.1))
-#     pop1 = main.LnormPDF(main.xs, torch.tensor(0.4), torch.tensor(1.1))
-#     pop0_new, transfers = main.get_transfers(pop0)
-#     pop1_new = main.add_transfers(pop1, transfers)
-#     old_pop_total = torch.sum(pop0) + torch.sum(pop1)
-#     new_pop_total = torch.sum(pop0_new) + torch.sum(pop1_new)
-#     assert old_pop_total == pytest.approx(new_pop_total)
-
-# def test_transfer_diapause():
-#     # Population 0
-#     pop0_I = main.LnormPDF(main.from_x, torch.tensor(0.3), torch.tensor(1.1))
-#     pop0_D = main.LnormPDF(main.to_x, torch.tensor(0.9), torch.tensor(1.1))
-#     pop0 = torch.flatten(pop0_I * pop0_D)
-#     # Population 1
-#     pop1_I = main.LnormPDF(main.from_x, torch.tensor(0.4), torch.tensor(1.1))
-#     pop1_D = main.LnormPDF(main.to_x, torch.tensor(0.6), torch.tensor(1.1))
-#     pop1 = torch.flatten(pop1_I * pop1_D)
-#     # Test transfers
-#     pop0_new, transfers = main.get_transfers_diapause(pop0)
-#     pop1_new = main.add_transfers_diapause(pop1, transfers)
-#     old_pop_total = torch.sum(pop0) + torch.sum(pop1)
-#     new_pop_total = torch.sum(pop0_new) + torch.sum(pop1_new)
-#     assert old_pop_total == pytest.approx(new_pop_total)
