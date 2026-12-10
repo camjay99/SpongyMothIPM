@@ -195,12 +195,49 @@ def random_init_params(device, dtype):
         b_cu   = (torch.rand((), dtype=dtype)*0.01 + 0.095).requires_grad_()
         b_const = (torch.rand((), dtype=dtype) + 0.5).requires_grad_()
         kappa  = (torch.rand((), dtype=dtype)*0.1 - -0.55).requires_grad_()
-        lam    = (torch.rand((), dtype=dtype)*0.01 - 0.095).requires_grad_()
+        # The hazard update in pheno_helpers.make_prediction is
+        # sigmoid(-lam*(100*kappa + hs)), and hs accumulates toward +100 as
+        # forcing increases. With kappa > 0, that hazard only rises toward 1
+        # (rather than collapsing toward 0) as hs grows if lam is positive
+        # too, so lam must share kappa's sign here.
+        lam    = (torch.rand((), dtype=dtype)*0.01 + 0.085).requires_grad_()
     return [b_tavg, b_dayl, b_cu, b_const, kappa, lam]
 
 
 # Per-model list of parameter lists: params[m] = [b_tavg, b_dayl, b_cu, b_const, kappa, lam]
 params = [random_init_params(device, dtype) for _ in range(total_models)]
+
+##########################################
+# Validate random initializations
+##########################################
+
+# Reject an initialization whose hazard never meaningfully turns on: if the
+# predicted cumulative probability is still near 0 on the last day under the
+# *initial* (untrained) params, the hazard's sigmoid is already saturated in
+# its low tail, so gradients w.r.t. all six params are vanishingly small
+# from epoch 0 onward and Adam has essentially no signal to recover from the
+# bad draw. Re-drawing here is much cheaper than discovering this after
+# thousands of stalled training epochs.
+MAX_INIT_ATTEMPTS = 10
+MIN_INIT_FINAL_PS = 0.1
+
+def final_day_ps(m):
+    """Mean predicted cumulative probability on the last day, under model
+    m's current params."""
+    with torch.no_grad():
+        pred = pheno_helpers.make_prediction(
+            tavg_list[m], dayl_list[m], cu_list[m], *params[m], dtype)
+    return pred[-1, :].mean().item()
+
+for m in range(total_models):
+    attempts = 0
+    while final_day_ps(m) < MIN_INIT_FINAL_PS and attempts < MAX_INIT_ATTEMPTS:
+        params[m] = random_init_params(device, dtype)
+        attempts += 1
+    if attempts == MAX_INIT_ATTEMPTS and final_day_ps(m) < MIN_INIT_FINAL_PS:
+        print(f"Model {m}: could not find a non-saturated initialization "
+              f"after {MAX_INIT_ATTEMPTS} attempts; proceeding with its "
+              "last draw.")
 
 ##########################################
 # Run Model Training
