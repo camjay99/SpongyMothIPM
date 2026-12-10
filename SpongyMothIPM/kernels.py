@@ -650,9 +650,13 @@ class Diapause(_LifeStage):
         self.D_maxgrowth = (self.D_dif + self.Ds - 1/(2*(self.n_bins_D-1))) >= 1
         self.D_maxgrowth[:, -1] = 0 # If at max age, no growth is okay
         ## Create tensors for adding/removing individuals from this life stage.
-        self.incoming = torch.zeros_like(self.Ds).reshape(-1, 1)
-        self.incoming[0,0] = 1
-        self.outgoing = (self.Ds >= 1).reshape(-1, 1)
+        # `self._pop` is 1-D (see init_pop/project_pop), so these must be
+        # too: a (-1, 1) shape here would broadcast against it as an outer
+        # product in get_transfers/add_transfers, silently turning `_pop`
+        # into an (N, N) tensor instead of leaving it (N,).
+        self.incoming = torch.zeros_like(self.Ds).reshape(-1)
+        self.incoming[0] = 1
+        self.outgoing = (self.Ds >= 1).reshape(-1)
 
     def calc_mu_I(self, temp):
         """Calculates mean inhibitor depletion in the specified temperature.
