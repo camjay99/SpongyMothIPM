@@ -112,7 +112,7 @@ samples, skipped = pheno_helpers.create_samples(
 # extract samples immediately into a dict
 ##########################################
 
-pixel_data = pheno_helpers.extract_forcings_and_targets(
+pixel_data, skipped = pheno_helpers.extract_forcings_and_targets(
     samples=samples,
     skipped=skipped,
     output_x=output_x,
