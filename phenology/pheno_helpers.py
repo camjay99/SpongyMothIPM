@@ -342,19 +342,21 @@ def make_prediction(tavgs,
                     kappa, 
                     lam,
                     dtype=torch.float32):
-    """Run the forward pass for a single model.
+    """Run the forward pass for a single model. 
+    
+    All created tensors are on the same device as the input tensors.
 
     tavgs, dayls, cus: (days, n_samples) tensors for one model only.
     b_tavg, b_dayl, b_cu, b_const, kappa, lam: scalar tensors for that same model.
     """
     pss = []
     # (n_samples,)
-    hs = torch.zeros((tavgs.shape[1],), dtype=dtype)
-    ps = torch.zeros((tavgs.shape[1],), dtype=dtype)
+    hs = torch.zeros((tavgs.shape[1],), dtype=dtype, device=tavgs.device)
+    ps = torch.zeros((tavgs.shape[1],), dtype=dtype, device=tavgs.device)
     # Iterate across days, updating the state of the model for each day.
     for i in range(tavgs.shape[0]):
         forcings = tavgs[i,:]*b_tavg + dayls[i,:]*b_dayl + cus[i,:]*b_cu + b_const
-        forcings = torch.maximum(forcings, torch.tensor(0, dtype=dtype))
+        forcings = torch.maximum(forcings, torch.tensor(0, dtype=dtype, device=tavgs.device))
         hs = hs + forcings*(1 - hs/100.)
         ps = (1 / (torch.exp(-lam*(100*kappa + hs)) + 1)) * (1 - ps) + ps
         pss.append(ps)
